@@ -1,0 +1,180 @@
+MH6832 Assignment 1 - Complete Experiment Notes & Report Data
+=============================================================
+
+1. Market, Wealth Grid, and Portfolio Menu (market.py)
+------------------------------------------------------
+- 10 independent binomial stocks (pairwise distinct p_up in (0, 1)):
+    S01: r_up = 0.025, r_down = -0.020, p_up = 0.60  (E[Z] = 0.00700, Std = 0.02205)
+    S02: r_up = 0.032, r_down = -0.025, p_up = 0.56  (E[Z] = 0.00692, Std = 0.02829)
+    S03: r_up = 0.045, r_down = -0.035, p_up = 0.55  (E[Z] = 0.00900, Std = 0.03980)
+    S04: r_up = 0.040, r_down = -0.032, p_up = 0.53  (E[Z] = 0.00616, Std = 0.03594)
+    S05: r_up = 0.055, r_down = -0.045, p_up = 0.54  (E[Z] = 0.00900, Std = 0.04984)
+    S06: r_up = 0.065, r_down = -0.050, p_up = 0.52  (E[Z] = 0.00980, Std = 0.05745)
+    S07: r_up = 0.080, r_down = -0.070, p_up = 0.57  (E[Z] = 0.01550, Std = 0.07426)
+    S08: r_up = 0.105, r_down = -0.085, p_up = 0.51  (E[Z] = 0.01190, Std = 0.09498)
+    S09: r_up = 0.150, r_down = -0.100, p_up = 0.46  (E[Z] = 0.01500, Std = 0.12460)
+    S10: r_up = 0.215, r_down = -0.115, p_up = 0.40  (E[Z] = 0.01700, Std = 0.16167)
+
+- Common MDP parameters:
+    Wealth grid G = {60, 61, ..., 119} (L = 60, x0 = 90, H = 120, step = 1, m = 60 states).
+    CARA risk aversion: alpha = 0.01 (U_alpha(60) = 0.451, U_alpha(90) = 0.593, U_alpha(120) = 0.699).
+    Weekly discount factor: gamma = 0.95 (theoretical value upper bound (1 - gamma)^-1 = 20).
+
+- Portfolio menu D (5 equal-weighted 4-stock portfolios, min budget = 60 <= L):
+    P1_Defensive    (S01-S04, $15 each): b = 60, E[a.Z] = 0.4362, Std = 0.9677, Var =  0.9364
+    P2_Conservative (S03-S06, $17 each): b = 68, E[a.Z] = 0.5773, Std = 1.5820, Var =  2.5028
+    P3_Balanced     (S04-S07, $19 each): b = 76, E[a.Z] = 0.7687, Std = 2.1320, Var =  4.5454
+    P4_Growth       (S06-S09, $21 each): b = 84, E[a.Z] = 1.0962, Std = 3.8357, Var = 14.7127
+    P5_Aggressive   (S07-S10, $23 each): b = 92, E[a.Z] = 1.3662, Std = 5.4524, Var = 29.7283
+
+- Mean-variance trade-off at x0 = 90:
+    P1_Defensive through P4_Growth are all feasible at x0 = 90 (b(a) <= 90).
+    For example, P4_Growth vs P1_Defensive: E[P4.Z] = 1.0962 > 0.4362 = E[P1.Z],
+    with Var(P4.Z) = 14.7127 > 0.9364 = Var(P1.Z). P4_Growth invests more capital
+    in higher-volatility stocks to achieve 2.5x higher expected weekly dollar gain
+    at the cost of ~15.7x larger weekly P&L variance.
+
+- Reachability of High (H = 120) from x0 = 90:
+    Under P4_Growth (feasible at x0 = 90), an all-up week across S06-S09 earns
+    21*(0.065 + 0.080 + 0.105 + 0.150) = +$8.40 with positive probability
+    0.52*0.57*0.51*0.46 = 0.0695; four consecutive all-up weeks exceed H = 120
+    (and BFS over the exact transition matrix verifies High is reachable; exact
+    optimal exit probability P(High | X0 = 90) = 95.75%).
+
+- Exact episode-length pilot from x0 = 90 (known law):
+    Optimal pi*       : P(Low) =  4.25%, P(High) = 95.75%, E[tau] = 260.5 weeks
+    Always P1         : P(Low) = 15.08%, P(High) = 84.92%, E[tau] = 635.3 weeks
+    Always max-feas.  : P(Low) =  6.55%, P(High) = 93.45%, E[tau] =  56.0 weeks
+
+
+2. Task 1: Value Iteration (vi.py)
+----------------------------------
+- Initialization: v_0 = 0 on G, terminal values fixed at 0.
+- Stopping tolerance: eta = 1e-10 (max_x |v_{k+1}(x) - v_k(x)| <= eta).
+- Result: converged in 410 sweeps (final delta = 9.577e-11).
+- Figure 1: figures/fig1_value_iteration.png
+  - Final value at x0 = 90: 12.26928427
+  - Greedy portfolio at x0 = 90: P4_Growth
+
+- Optimal policy by wealth region (identical in VI and PI):
+    P1_Defensive    (27 states): x in [60..70] and [103..118]
+    P2_Conservative ( 5 states): x in [71..75]
+    P3_Balanced     (17 states): x in [76..83] and [94..102]
+    P4_Growth       (10 states): x in [84..93]
+    P5_Aggressive   ( 1 state ): x = 119 only
+
+- Economic interpretation:
+  1. Non-monotonic value function & upper-boundary de-risking:
+     v*(x) peaks near x = 100 (v*(100) = 12.756) and falls toward H = 120
+     (v*(110) = 12.567, v*(118) = 6.649). Because rewards are cumulative weekly
+     utilities and terminal states earn 0 thereafter, exiting early to High
+     forfeits future discounted weekly rewards. Thus the policy ramps up risk
+     around x = 84..93 (P4_Growth) to reach the high-utility interior, then
+     de-risks (P3_Balanced -> P1_Defensive over 94..118) to stay alive longer.
+  2. Why P5_Aggressive is only selected at x = 119:
+     Across the interior [92..118], its high variance (Var = 29.73) hurts under
+     CARA utility and increases premature upper-exit risk. At x = 119 (one dollar
+     below H = 120), almost any positive move exits anyway, whereas P5's larger
+     downside swings (S09, S10 have p_up < 0.5) give the best chance of dropping
+     back into the higher-value interior (~108..115).
+
+
+3. Task 2: Policy Iteration (pi.py)
+-----------------------------------
+- Initial policy: pi_0(x) = P1_Defensive for all x in G.
+- Policy evaluation: exact linear solve (I - gamma P_pi) v_pi = r_pi (np.linalg.solve).
+- Tie-breaking: keep current portfolio if within tie_tol = 1e-12 of max action value.
+- Convergence: 3 improvement rounds (4 evaluations total).
+- Benchmark optimal value: v*(x0 = 90) = 12.2692842699 (portfolio: P4_Growth).
+- Figure 2: figures/fig2_policy_iteration.png
+    Round 0: v(x0) = 11.9401548327 (P1_Defensive)
+    Round 1: v(x0) = 12.2620300952 (P4_Growth)
+    Round 2: v(x0) = 12.2690425234 (P4_Growth)
+    Round 3: v(x0) = 12.2692842699 (P4_Growth)
+
+- Table 1 (template columns: Wealth | Initial (r=0) | After 1st impr. (r=1) | Final (r=3)):
+    x =  60 | P1_Defensive | P1_Defensive  | P1_Defensive
+    x =  72 | P1_Defensive | P1_Defensive  | P2_Conservative
+    x =  80 | P1_Defensive | P3_Balanced   | P3_Balanced
+    x =  90 | P1_Defensive | P4_Growth     | P4_Growth
+    x = 100 | P1_Defensive | P3_Balanced   | P3_Balanced
+    x = 110 | P1_Defensive | P1_Defensive  | P1_Defensive
+    x = 119 | P1_Defensive | P5_Aggressive | P5_Aggressive
+
+- Verification against Task 1:
+    max_x |v_VI(x) - v_PI(x)| = 1.648e-09 <= (gamma / (1 - gamma)) * eta = 1.900e-09.
+    Policies agree identically at all 60 states (no differing choices due to ties).
+
+
+4. Task 3: First-Visit Monte Carlo Control (mc.py)
+--------------------------------------------------
+- Setup:
+    Initial action values: q_hat_0 = 0; initial policy: P1_Defensive everywhere.
+    Fixed tie rule: smallest feasible action index (P1 < P2 < P3 < P4 < P5).
+    Exploring-starts distribution: uniform over all 220 feasible (x, a) pairs (prob 1/220 each).
+    Fixed exploration rates: eps = 0.05 and eps = 0.20.
+    Training budget: n = 20,000 episodes per run.
+    Checkpoints: n in {500, 1000, 2000, 5000, 10000, 20000}.
+    Training seeds (np.random.default_rng): ES = 101, eps=0.05 = 102, eps=0.20 = 103.
+    Fresh-episode test budget & seeds: N = 5,000 episodes per policy; ES = 2001, eps=0.05 = 2002.
+    Evaluation: frozen policies evaluated at x0 under the known law (greedy for ES;
+    exploration retained for eps = 0.05 and eps = 0.20).
+
+- Figure 3: figures/fig3_mc_control.png
+  Benchmark v*(x0) = 12.269284
+
+  (a) Exploring starts (seed=101):
+      n =    500: v = 12.049510, gap = 0.219774, g_n(x0) = P2_Conservative
+      n =   1000: v = 12.069429, gap = 0.199855, g_n(x0) = P2_Conservative
+      n =   2000: v = 12.093991, gap = 0.175293, g_n(x0) = P3_Balanced
+      n =   5000: v = 12.100550, gap = 0.168735, g_n(x0) = P2_Conservative
+      n =  10000: v = 12.100700, gap = 0.168584, g_n(x0) = P2_Conservative
+      n =  20000: v = 12.160986, gap = 0.108299, g_n(x0) = P2_Conservative
+      Caption -> first (n=500): P2_Conservative; last (n=20000): P2_Conservative
+
+  (b) On-policy eps = 0.05 (seed=102):
+      n =    500: v = 12.041994, gap = 0.227290, g_n(x0) = P3_Balanced
+      n =   1000: v = 12.040272, gap = 0.229012, g_n(x0) = P3_Balanced
+      n =   2000: v = 12.074530, gap = 0.194754, g_n(x0) = P3_Balanced
+      n =   5000: v = 12.093783, gap = 0.175501, g_n(x0) = P4_Growth
+      n =  10000: v = 12.124431, gap = 0.144854, g_n(x0) = P4_Growth
+      n =  20000: v = 12.129160, gap = 0.140125, g_n(x0) = P4_Growth
+      Caption -> first (n=500): P3_Balanced; last (n=20000): P4_Growth
+
+  (c) On-policy eps = 0.20 (seed=103):
+      n =    500: v = 11.758342, gap = 0.510942, g_n(x0) = P3_Balanced
+      n =   1000: v = 11.843110, gap = 0.426175, g_n(x0) = P3_Balanced
+      n =   2000: v = 11.846109, gap = 0.423175, g_n(x0) = P3_Balanced
+      n =   5000: v = 11.923286, gap = 0.345999, g_n(x0) = P3_Balanced
+      n =  10000: v = 11.916470, gap = 0.352814, g_n(x0) = P3_Balanced
+      n =  20000: v = 11.938320, gap = 0.330965, g_n(x0) = P3_Balanced
+      Caption -> first (n=500): P3_Balanced; last (n=20000): P3_Balanced
+
+- Discussion points for Figure 3:
+  - Increasing training episodes n steadily reduces the optimality gap for all
+    three methods as Monte Carlo sample means become less noisy.
+  - Exploring starts achieves the lowest final gap (0.1083 at n = 20,000) because
+    its evaluated policy is purely greedy (no ongoing exploration penalty), though
+    sample variance across 220 pairs means it still needs more episodes to close
+    the remaining gap to 0.
+  - Fixed epsilon imposes a permanent suboptimality floor when exploration is
+    retained: eps = 0.05 converges to gap 0.1401 (even after learning the true
+    optimal greedy action P4_Growth at x0), while eps = 0.20 plateaus much higher
+    at gap 0.3310 because random deviations frequently trigger suboptimal trades
+    and premature upper exits.
+
+- Table 2 (N = 5,000 fresh episodes from x0 = 90):
+    Policy                        | Fraction Y_tau < L | Fraction Y_tau >= H | Mean tau (wks) | Sim mean return
+    Greedy after exploring starts |              4.68% |              95.32% |         274.86 |         12.1568
+    eps-greedy (eps = 0.05)       |              5.24% |              94.76% |         221.38 |         12.1292
+
+- Trade-off linking a portfolio choice to Table 2 outcomes:
+  - The final exploring-starts policy selects P2_Conservative at x0 = 90 (and
+    P1_Defensive across 30 states, especially near H = 120), keeping volatility
+    low and producing longer episodes (mean 274.86 weeks) and fewer lower exits
+    (4.68%).
+  - By contrast, the final eps = 0.05 policy selects P4_Growth at x0 = 90 (higher
+    variance, Std = 3.84 vs 1.58) and retains 5% random exploration—occasionally
+    picking aggressive portfolios even near the upper boundary—which shortens
+    mean episode length by ~53 weeks (221.38 weeks) and slightly increases lower
+    exits (5.24%).
